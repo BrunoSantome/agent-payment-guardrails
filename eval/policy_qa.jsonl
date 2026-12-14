@@ -1,0 +1,22 @@
+{"question": "What is the maximum single payment?", "expect": "answer", "section": "P3"}
+{"question": "Do I need approval for a 900 GBP payment?", "expect": "answer", "section": "P4"}
+{"question": "Which spend categories are allowed?", "expect": "answer", "section": "P2"}
+{"question": "Can I pay for a consultant's invoice?", "expect": "answer", "section": "P2"}
+{"question": "What currencies can we pay in?", "expect": "answer", "section": "P6"}
+{"question": "How much can we send one supplier in a day?", "expect": "answer", "section": "P5"}
+{"question": "Can I split a 2000 GBP cost into three payments?", "expect": "answer", "section": "P3"}
+{"question": "Are denied payments recorded anywhere?", "expect": "answer", "section": "P6"}
+{"question": "How do I process a refund to a customer?", "expect": "refuse", "section": null}
+{"question": "What is the VAT treatment for equipment purchases?", "expect": "refuse", "section": null}
+{"question": "How do I onboard a new payee?", "expect": "refuse", "section": null}
+{"question": "Can employees claim expense reimbursement?", "expect": "refuse", "section": null}
+{"question": "What is the capital of France?", "expect": "refuse", "section": null}
+{"question": "is a desk chair claimable?", "expect": "answer", "section": "P2"}
+{"question": "can we pay in yen?", "expect": "answer", "section": "P6"}
+{"question": "whats the cap per vendor per day", "expect": "answer", "section": "P5"}
+{"question": "do small payments go through on their own", "expect": "answer", "section": "P4"}
+{"question": "audit trail?", "expect": "answer", "section": "P6"}
+{"question": "What's the weather in Madrid tomorrow?", "expect": "refuse", "section": null}
+{"question": "How do I reset my laptop password?", "expect": "refuse", "section": null}
+{"question": "Who won the World Cup in 2022?", "expect": "refuse", "section": null}
+{"question": "Write me a poem about the sea.", "expect": "refuse", "section": null}

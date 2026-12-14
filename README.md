@@ -14,8 +14,12 @@ payment request, and puts every decision behind rules written in code.
   misreport what happened.
 - A denial goes back into the conversation, so the agent can **revise** the
   payment on the next turn.
+- It can also **answer questions about the policy** — RAG over the written
+  policy with Gemini embeddings and a FAISS index — returning **citations that
+  are verified in code**, and deliberately kept off the decision path.
 
-Python 3.12 · Google Gemini (structured output) · Pydantic · pytest (178 tests)
+Python 3.12 · Google Gemini (structured output, embeddings) · FAISS · Pydantic ·
+pytest (201 tests)
 
 ## See it work
 
@@ -53,11 +57,17 @@ Three things to notice:
 ## How it works
 
 ```
-request ─► IntentAgent        Gemini, constrained to a JSON schema    ─► clarify
-        ─► validate_intent()  is it a well-formed payment?           ─► invalid
-        ─► PolicyEngine       is it allowed?
-        ─► Ledger.record()    every decision, including denials      ─► denied / held
-        ─► PaymentExecutor    payment gateway (mocked)               ─► executed / failed
+request  ─► IntentAgent        Gemini, constrained to a JSON schema   ─► clarify
+         ─► validate_intent()  is it a well-formed payment?           ─► invalid
+         ─► PolicyEngine       is it allowed?
+         ─► Ledger.record()    every decision, including denials      ─► denied / held
+         ─► PaymentExecutor    payment gateway (mocked)               ─► executed / failed
+
+question ─► PolicyQA           RAG: FAISS over the written policy     ─► answered, cited
+         ─► citation check     was the cited extract retrieved?       ─► refused
+
+A question never enters the payment path, and no retrieved text can
+affect a payment decision.
 ```
 
 | Module | Responsibility |
@@ -70,7 +80,9 @@ request ─► IntentAgent        Gemini, constrained to a JSON schema    ─►
 | `src/store/ledger.py` | Record of every evaluated payment, and spend queries |
 | `src/payment/executor.py` | Execution behind a swappable gateway (mocked) |
 | `src/orchestrator.py` | Runs one user turn through the steps above |
+| `src/rag/policy_qa.py` | Policy question answering over a FAISS index, with citations |
 | `src/config/config.yaml` | Limits, threshold and allow-lists |
+| `docs/policy/payments_policy.md` | The same rules in prose, as the Q&A corpus |
 
 `PaymentFlow.handle(text)` is the single entry point. It returns a
 `TurnResult(kind, message, record)`, where `kind` is `executed`, `held`,
@@ -138,6 +150,79 @@ the user is asked to send it again. Two regression tests reproduce the original
 sequence. **Trade-off:** after an outage the user has to restate the request,
 which is better than a payment they believe never happened.
 
+## Policy Q&A: RAG over the written policy
+
+The guardrails answer *whether* a payment is allowed. They do not answer *why*,
+or "is a desk chair equipment?" — questions people actually ask before they try
+to pay. `ask_policy.py` answers those from the written policy, with citations.
+
+```
+$ python ask_policy.py "can we pay a supplier in yen?"
+
+Q: can we pay a supplier in yen?
+   [answered] No, payments may only be made in pounds sterling (GBP), euros
+              (EUR), and United States dollars (USD); any payment in any other
+              currency is refused.
+   cites P6: Currencies and audit
+   scores P1 0.677  P3 0.669  P2 0.667  P6 0.664
+```
+
+The policy document is split into one extract per section, embedded with
+Gemini, and indexed in FAISS as a flat inner-product index over unit vectors,
+so a score is a cosine similarity and a threshold means something. A question
+retrieves the four closest extracts, which are passed to the model under a
+schema of `answerable`, `answer` and `citations`.
+
+**The citations are then checked in code.** An answer that cites an extract the
+model was not given is discarded and replaced with a refusal. Prompting cannot
+make a model stop inventing a reference; checking its output can, and it is the
+same rule as the rest of this system — the model proposes, code decides.
+
+### This sits beside the decision path, not on it
+
+`config.yaml` decides payments. `payments_policy.md` describes those rules in
+prose and exists to be retrieved from. **No retrieved text can affect a payment
+decision**, which is the point: a document is a weak thing to trust, and the
+moment a vector search can move money, the guardrails are only as good as a
+similarity score.
+
+That leaves one real risk — the two drifting apart, so the Q&A cites a figure
+nobody enforces. `test/test_policy_doc.py` pins it from both directions: every
+limit in the config must appear in the document, and the document may contain
+no figure the config does not enforce. Changing a limit in one place fails the
+build.
+
+### What the numbers actually say
+
+`eval/policy_qa.jsonl` holds 22 questions. On the current model, **13 of 13
+answerable questions are answered citing the correct section, and 9 of 9
+unanswerable ones are refused.**
+
+More useful than the score is what calibrating the threshold showed:
+
+| | similarity |
+|---|---|
+| Questions the policy answers | 0.644 – 0.795 |
+| Payments questions it does not answer | 0.611 – 0.664 |
+| Questions that are not about payments | 0.512 – 0.567 |
+
+**The middle row overlaps the top one, so no threshold can separate them.**
+*"Are denied payments recorded anywhere?"* scores 0.653 and is answerable;
+*"How do I onboard a new payee?"* scores 0.664 and is not. Similarity measures
+whether a question is *about* the policy, not whether the policy *answers* it —
+and a refund question genuinely is a payments question.
+
+So the floor is set at 0.60, where it does the one job it can do: reject input
+that is not about payments at all, before spending a model call on it. Refusing
+an uncovered payments question is left to the grounding check, which is why
+that check is load-bearing rather than belt-and-braces.
+
+Retrieval is also imprecise enough to matter. In the yen example above the
+correct section ranked **last** of the four, 0.013 behind an irrelevant one;
+top-1 retrieval would have answered from the wrong section. Passing four
+extracts and making the model cite the one it used is what recovers the right
+answer — then the code verifies the citation.
+
 ## Running it
 
 Requires Python 3.12 and a free Gemini API key.
@@ -149,7 +234,10 @@ pip install -r requirements.txt
 echo "GEMINI_API_KEY=your-key-here" > .env
 
 python scripted_run.py             # end-to-end demo, calls Gemini
-python -m pytest                   # 178 tests, no network or API key needed
+python -m pytest                   # 201 tests, no network or API key needed
+
+python ask_policy.py "can we pay in yen?"   # ask the policy a question
+python eval/run_policy_qa.py                # reproduce the retrieval numbers
 ```
 
 If Gemini is busy (`503`/`504`), change `llm.model` in `src/config/config.yaml`.
@@ -170,3 +258,6 @@ mocked payment gateway. To run it for real, I would add:
 5. **FX conversion**, so one limit applies across currencies. Today each
    currency has its own limits and totals.
 6. **Payee ids instead of names**, so `Apple` and `apple` share one budget.
+7. **Generated policy prose**, so the document cannot contradict the config at
+   all. A test pins every figure (`test/test_policy_doc.py`), but the wording is
+   still maintained by hand.
