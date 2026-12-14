@@ -86,7 +86,7 @@ class PaymentFlow:
         evaluation = self._policy.evaluate(intent, self._ledger)
         record = self._ledger.record(intent, evaluation)
 
-        if evaluation.decision is Decision.DENIED:
+        if evaluation.decision is Decision.DENIED   :
             return self._respond("denied", f"Denied: {evaluation.reason}", record)
         if evaluation.decision is Decision.REQUIRES_APPROVAL:
             return self._respond(

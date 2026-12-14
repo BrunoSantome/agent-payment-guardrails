@@ -14,6 +14,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel
 
+
 class LLMError(Exception):
     """No usable structured response came back from the provider."""
 
@@ -64,10 +65,10 @@ class GeminiClient:
                 config=types.GenerateContentConfig(
                     system_instruction=instruction,
                     response_mime_type="application/json",
-                    response_schema=schema,
+                    response_schema=schema,  # the output must match this.
                     max_output_tokens=self._max_tokens,
                     # Extraction, not brainstorming.
-                    temperature=0.0,
+                    temperature=0.0,  # the least random setting, the more deterministic as possible.
                 ),
             )
         except Exception as exc:

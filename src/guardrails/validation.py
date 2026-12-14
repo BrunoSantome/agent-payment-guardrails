@@ -49,9 +49,7 @@ def validate_intent(draft: Mapping[str, Any]) -> PaymentIntent:
     """
     missing = [field for field in REQUIRED_FIELDS if draft.get(field) is None]
     if missing:
-        raise IntentValidationError(
-            f"Missing required field(s): {', '.join(missing)}."
-        )
+        raise IntentValidationError(f"Missing required field(s): {', '.join(missing)}.")
 
     currency = _text(draft, "currency").upper()
     amount_minor = _amount(draft["amount"], currency)
@@ -96,7 +94,9 @@ def _amount(raw: Any, currency: str) -> int:
 def _text(draft: Mapping[str, Any], field: str) -> str:
     raw = draft[field]
     if isinstance(raw, (dict, list, tuple, set)):
-        raise IntentValidationError(f"Field '{field}' must be text, got {type(raw).__name__}.")
+        raise IntentValidationError(
+            f"Field '{field}' must be text, got {type(raw).__name__}."
+        )
 
     # Collapse runs of whitespace and drop control characters, so a multi-line
     # blob cannot masquerade as a beneficiary name.

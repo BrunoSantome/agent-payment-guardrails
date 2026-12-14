@@ -49,8 +49,8 @@ def to_minor_units(amount: Decimal, currency: str) -> int:
     An amount finer than the currency's smallest unit is a caller error, not
     something to silently truncate.
     """
-    minor = Decimal(amount).scaleb(exponent_for(currency))
-    if minor != minor.to_integral_value():
+    minor = Decimal(amount).scaleb(exponent_for(currency))  # £10.005 → 1000.5
+    if minor != minor.to_integral_value():  # 1000.5 != 1000 (rounded)
         raise ValueError(
             f"{amount} {currency} is finer than the smallest unit of {currency}"
         )
@@ -94,7 +94,7 @@ class PaymentIntent:
 
 
 class Decision(str, Enum):
-    """The three outcomes of policy evaluation, as the task names them."""
+    """The three outcomes of policy evaluation."""
 
     APPROVED = "approved"
     REQUIRES_APPROVAL = "requires_approval"

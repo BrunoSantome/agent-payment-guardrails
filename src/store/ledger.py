@@ -32,7 +32,9 @@ INITIAL_STATE = {
 
 class Ledger:
     def __init__(self) -> None:
-        self._records: list[PaymentRecord] = []
+        self._records: list[
+            PaymentRecord
+        ] = []  # The ledger stores a list of paymentRecord
 
     def record(self, intent: PaymentIntent, evaluation: Evaluation) -> PaymentRecord:
         """Append an entry for a payment that has just been evaluated.

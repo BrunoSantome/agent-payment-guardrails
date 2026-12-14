@@ -64,7 +64,7 @@ def build(settings: Settings) -> tuple[PaymentFlow, Ledger]:
     return flow, ledger
 
 
-def rule(title: str) -> None:
+def rule(title: str) -> None:  # bad name
     print(f"\n{'=' * 72}\n{title}\n{'=' * 72}")
 
 
