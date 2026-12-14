@@ -14,8 +14,9 @@ payment request, and puts every decision behind rules written in code.
   misreport what happened.
 - A denial goes back into the conversation, so the agent can **revise** the
   payment on the next turn.
-- It can also **answer questions about the policy**, with citations, from a
-  retrieval index that is deliberately kept off the decision path.
+- It can also **answer questions about the policy** — RAG over the written
+  policy with Gemini embeddings and a FAISS index — returning **citations that
+  are verified in code**, and deliberately kept off the decision path.
 
 Python 3.12 · Google Gemini (structured output, embeddings) · FAISS · Pydantic ·
 pytest (201 tests)
@@ -56,11 +57,17 @@ Three things to notice:
 ## How it works
 
 ```
-request ─► IntentAgent        Gemini, constrained to a JSON schema    ─► clarify
-        ─► validate_intent()  is it a well-formed payment?           ─► invalid
-        ─► PolicyEngine       is it allowed?
-        ─► Ledger.record()    every decision, including denials      ─► denied / held
-        ─► PaymentExecutor    payment gateway (mocked)               ─► executed / failed
+request  ─► IntentAgent        Gemini, constrained to a JSON schema   ─► clarify
+         ─► validate_intent()  is it a well-formed payment?           ─► invalid
+         ─► PolicyEngine       is it allowed?
+         ─► Ledger.record()    every decision, including denials      ─► denied / held
+         ─► PaymentExecutor    payment gateway (mocked)               ─► executed / failed
+
+question ─► PolicyQA           RAG: FAISS over the written policy     ─► answered, cited
+         ─► citation check     was the cited extract retrieved?       ─► refused
+
+A question never enters the payment path, and no retrieved text can
+affect a payment decision.
 ```
 
 | Module | Responsibility |
@@ -143,7 +150,7 @@ the user is asked to send it again. Two regression tests reproduce the original
 sequence. **Trade-off:** after an outage the user has to restate the request,
 which is better than a payment they believe never happened.
 
-## Asking the policy questions
+## Policy Q&A: RAG over the written policy
 
 The guardrails answer *whether* a payment is allowed. They do not answer *why*,
 or "is a desk chair equipment?" — questions people actually ask before they try
@@ -252,5 +259,5 @@ mocked payment gateway. To run it for real, I would add:
    currency has its own limits and totals.
 6. **Payee ids instead of names**, so `Apple` and `apple` share one budget.
 7. **Generated policy prose**, so the document cannot contradict the config at
-   all. A test pins every figure (see below), but the surrounding wording is
+   all. A test pins every figure (`test/test_policy_doc.py`), but the wording is
    still maintained by hand.
