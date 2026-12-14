@@ -29,11 +29,7 @@ def main() -> int:
     qa = PolicyQA.from_path(
         GeminiClient(key, settings.llm.model, settings.llm.max_tokens)
     )
-    spare = PolicyQA(
-        GeminiClient(key, FALLBACK_MODEL, settings.llm.max_tokens),
-        qa._extracts,
-        qa._index,
-    )
+    spare = qa.with_client(GeminiClient(key, FALLBACK_MODEL, settings.llm.max_tokens))
 
     cases = [json.loads(line) for line in CASES.read_text().splitlines() if line.strip()]
     print(f"{len(cases)} cases · model {settings.llm.model} · floor {MIN_SIMILARITY}\n")

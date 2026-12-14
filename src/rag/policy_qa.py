@@ -164,6 +164,18 @@ class PolicyQA:
     def from_path(cls, client, path: Path = POLICY_PATH) -> PolicyQA:
         return cls.from_markdown(client, path.read_text(encoding="utf-8"))
 
+    @property
+    def extracts(self) -> tuple[Extract, ...]:
+        return self._extracts
+
+    def with_client(self, client) -> PolicyQA:
+        """The same index, answered by a different client.
+
+        Embedding the policy again to try another chat model is wasted work;
+        the index does not depend on which model writes the answer.
+        """
+        return PolicyQA(client, self._extracts, self._index)
+
     def retrieve(
         self,
         question: str,
