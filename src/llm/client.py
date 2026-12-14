@@ -37,6 +37,12 @@ class Message:
 # does not retry.
 REQUEST_TIMEOUT_MS = 30_000
 
+# Retrieval embeddings. A fixed provider capability rather than something
+# this project tunes, so it is not in config.yaml beside the chat model.
+EMBED_MODEL = "gemini-embedding-001"
+TASK_DOCUMENT = "RETRIEVAL_DOCUMENT"
+TASK_QUERY = "RETRIEVAL_QUERY"
+
 
 class GeminiClient:
     def __init__(self, api_key: str, model: str, max_tokens: int) -> None:
@@ -81,3 +87,27 @@ class GeminiClient:
                 f"Gemini returned no usable JSON: {(response.text or '')[:200]!r}"
             )
         return response.parsed
+
+    def embed(self, texts: Sequence[str], *, task_type: str) -> list[list[float]]:
+        """Embed texts for retrieval, in the order given.
+
+        `task_type` is asymmetric on purpose: a document is embedded as
+        TASK_DOCUMENT and a question as TASK_QUERY, which places a question
+        near the text that answers it rather than near text that merely
+        resembles it.
+        """
+        try:
+            response = self._client.models.embed_content(
+                model=EMBED_MODEL,
+                contents=list(texts),
+                config=types.EmbedContentConfig(task_type=task_type),
+            )
+        except Exception as exc:
+            raise LLMError(f"Gemini embedding failed: {exc}") from exc
+
+        embeddings = response.embeddings or []
+        if len(embeddings) != len(texts) or any(e.values is None for e in embeddings):
+            raise LLMError(
+                f"Gemini returned {len(embeddings)} embeddings for {len(texts)} texts"
+            )
+        return [list(e.values) for e in embeddings]
