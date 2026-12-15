@@ -202,3 +202,22 @@ def test_approving_a_payment_that_is_not_held_raises():
     executed = payment_flow.handle("Pay Apple £400")
     with pytest.raises(ValueError, match="not held"):
         payment_flow.approve(executed.record.id)
+
+
+def test_a_policy_question_is_treated_as_a_clarification_here():
+    """This orchestrator has no RAG; the graph in src/graph is what routes to it.
+
+    Documenting the seam rather than leaving it to chance: a question about
+    the rules comes back as `clarify`, carrying the agent's own words, and
+    records nothing in the ledger.
+    """
+    payment_flow = flow(
+        AgentReply(
+            action="policy_question",
+            intent=None,
+            message="You asked what the single payment limit is.",
+        )
+    )
+    result = payment_flow.handle("what is the single payment limit?")
+    assert result.kind == "clarify"
+    assert result.record is None

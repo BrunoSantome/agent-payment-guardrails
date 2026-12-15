@@ -75,7 +75,12 @@ class PaymentFlow:
                 f"Please send it again. ({exc})",
             )
 
-        if reply.action == "clarify" or reply.intent is None:
+        # This orchestrator has no policy Q&A - that arrived with the graph in
+        # src/graph, which routes a question to the RAG tool. Here a question
+        # about the rules is treated as a clarification, so the agent's own
+        # words reach the user instead of a cited answer. Deliberate: giving
+        # both orchestrators retrieval would blur what each one is for.
+        if reply.action in ("clarify", "policy_question") or reply.intent is None:
             return self._respond("clarify", reply.message)
 
         try:
