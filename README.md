@@ -19,7 +19,8 @@ payment request, and puts every decision behind rules written in code.
   are verified in code**, and deliberately kept off the decision path.
 
 Python 3.12 · Google Gemini (structured output, embeddings) · FAISS · Pydantic ·
-pytest (201 tests)
+LangGraph ·
+pytest (215 tests)
 
 ## See it work
 
@@ -80,6 +81,7 @@ affect a payment decision.
 | `src/store/ledger.py` | Record of every evaluated payment, and spend queries |
 | `src/payment/executor.py` | Execution behind a swappable gateway (mocked) |
 | `src/orchestrator.py` | Runs one user turn through the steps above |
+| `src/graph/` | The same flow as a LangGraph graph, with a durable human pause |
 | `src/rag/policy_qa.py` | Policy question answering over a FAISS index, with citations |
 | `src/config/config.yaml` | Limits, threshold and allow-lists |
 | `docs/policy/payments_policy.md` | The same rules in prose, as the Q&A corpus |
@@ -223,6 +225,98 @@ top-1 retrieval would have answered from the wrong section. Passing four
 extracts and making the model cite the one it used is what recovers the right
 answer — then the code verifies the citation.
 
+## The same flow, as a graph
+
+`src/graph/` runs the identical flow through LangGraph. Same agent, same
+policy engine, same ledger, same executor — **only the wiring differs**, so
+nothing about the rules is duplicated.
+
+```bash
+python graph_run.py
+```
+
+The graph is generated from the code, not drawn by hand
+(`graph.get_graph().draw_mermaid()`), so it cannot drift:
+
+```mermaid
+graph TD;
+	__start__([<p>__start__</p>])
+	understand(understand)
+	decide(decide)
+	human_approval(human_approval)
+	execute(execute)
+	policy_qa(policy_qa)
+	respond(respond)
+	__end__([<p>__end__</p>])
+	__start__ --> understand;
+	decide -. &nbsp;approved&nbsp; .-> execute;
+	decide -. &nbsp;held&nbsp; .-> human_approval;
+	decide -. &nbsp;denied&nbsp; .-> respond;
+	execute --> respond;
+	human_approval -.-> execute;
+	human_approval -.-> respond;
+	policy_qa --> respond;
+	understand -. &nbsp;propose&nbsp; .-> decide;
+	understand -. &nbsp;policy_question&nbsp; .-> policy_qa;
+	understand -. &nbsp;clarify&nbsp; .-> respond;
+	respond --> __end__;
+```
+
+Two safety properties are **structural** here rather than conventional: there
+is no edge from `decide` to `execute` for a held payment, and no path from
+`human_approval` to `execute` that does not pass through a person's answer.
+Getting the orchestration wrong cannot bypass the human, because the edge does
+not exist.
+
+### Why a graph, when PaymentFlow already worked
+
+| | `PaymentFlow` | the graph |
+|---|---|---|
+| Conversation state | a Python list, gone when the process exits | checkpointed to SQLite |
+| The human pause | caller holds the id and calls `approve()`; the process must stay alive | `interrupt()` suspends the run; `invoke` returns |
+| Resuming | not possible — there is nothing to resume | `invoke(Command(resume=...), config)` on the same `thread_id` |
+| Control flow | `if`/`else` in a method | nodes and edges, inspectable and drawable |
+| Cost | ~140 lines, no dependency | more lines, plus LangGraph |
+
+For this flow `PaymentFlow` is simpler and sufficient — until the held payment
+is taken seriously. **A payment waiting three days for a human cannot live in
+a Python list in a process you hope stays running.** Durable interrupt is what
+LangGraph buys, and it is the only thing here that genuinely needs it.
+
+### What I got wrong about that
+
+Durable orchestration is not durable state. Resuming a held payment in a
+**separate process** shows it: the graph resumes perfectly, knowing it is
+paused at `human_approval` with the right payment id — and the payment is
+gone, because `Ledger` is in memory and the new process has an empty one.
+
+```
+PHASE A pid 39952  paused at ('human_approval',)
+PHASE B pid 26132  resuming ('human_approval',)
+  [failed] Payment pay_ab47bb9426 is no longer on file. The graph's checkpoint
+           survived, but the in-memory ledger did not.
+```
+
+A checkpointer makes the *flow* restartable; every service a node touches has
+to be durable too. A real version puts the ledger in Postgres and the
+checkpointer alongside it. Until then the node says so instead of raising
+`AttributeError` on a `None`.
+
+### A pause has to be respected by the caller
+
+Resuming takes a `Command`. A plain `{"input": ...}` on a paused thread is
+treated as a **new turn**: the graph walks from the start and the pending
+approval is dropped, leaving the payment `held` with nothing pointing at it.
+It is recoverable only by rewinding the thread's checkpoint history, which no
+normal code path does.
+
+LangGraph cannot guard this itself — by the time a node runs, the pending task
+is already gone — so `awaiting_approval(graph, config)` returns the payment id
+a conversation is waiting on, and the caller refuses new input until it is
+resolved. Two tests pin it: one for the guard, one asserting the underlying
+behaviour, so a future LangGraph release changing it fails a test rather than
+stranding a payment.
+
 ## Running it
 
 Requires Python 3.12 and a free Gemini API key.
@@ -234,10 +328,11 @@ pip install -r requirements.txt
 echo "GEMINI_API_KEY=your-key-here" > .env
 
 python scripted_run.py             # end-to-end demo, calls Gemini
-python -m pytest                   # 201 tests, no network or API key needed
+python -m pytest                   # 215 tests, no network or API key needed
 
 python ask_policy.py "can we pay in yen?"   # ask the policy a question
 python eval/run_policy_qa.py                # reproduce the retrieval numbers
+python graph_run.py                         # the same flow as a LangGraph graph
 ```
 
 If Gemini is busy (`503`/`504`), change `llm.model` in `src/config/config.yaml`.
@@ -258,6 +353,8 @@ mocked payment gateway. To run it for real, I would add:
 5. **FX conversion**, so one limit applies across currencies. Today each
    currency has its own limits and totals.
 6. **Payee ids instead of names**, so `Apple` and `apple` share one budget.
-7. **Generated policy prose**, so the document cannot contradict the config at
+7. **A persistent ledger**, so a held payment survives a restart and the
+   graph's checkpoint is not the only durable part of the system.
+8. **Generated policy prose**, so the document cannot contradict the config at
    all. A test pins every figure (`test/test_policy_doc.py`), but the wording is
    still maintained by hand.

@@ -1,8 +1,13 @@
 """The intent agent: turns a conversation into a structured payment intent.
 
-Extraction only. It is told explicitly that it does not decide anything,
-because a model that believes it can approve payments will eventually say it
-has. The policy engine decides; this proposes.
+Extraction and routing only. It is told explicitly that it does not decide
+anything, because a model that believes it can approve payments will eventually
+say it has. The policy engine decides; this proposes.
+
+One call does two jobs: it says what kind of message this is (a payment, a
+question about the rules, or something too vague to act on) and, when it is a
+payment, extracts it. The model has already read the message to do the second
+job, so the first is free.
 """
 
 from __future__ import annotations
@@ -24,6 +29,13 @@ Rules:
 - Use action "propose" only when amount, currency, beneficiary and category
   are all known with confidence. Otherwise use action "clarify" with one
   specific question.
+- Use action "policy_question" when the user is asking about the rules
+  themselves - what is allowed, what a limit is, who approves, why something
+  would be refused - rather than asking for a payment to be made. A separate
+  tool answers those from the written policy. Do not answer them yourself, and
+  do not guess a limit.
+- When a message both asks about the rules and requests a payment, treat it as
+  a payment request: the policy engine will apply the rules to it anyway.
 - Never invent a beneficiary, an amount or a currency. If the conversation
   mentions several beneficiaries and this request does not clearly name one,
   ask which is meant.
@@ -53,14 +65,15 @@ class IntentDraft(BaseModel):
 class AgentReply(BaseModel):
     """What the agent returns for one user turn."""
 
-    action: Literal["propose", "clarify"]
+    action: Literal["propose", "clarify", "policy_question"]
     intent: IntentDraft | None = Field(
         default=None, description="Required when action is 'propose'."
     )
     message: str = Field(
         description=(
             "When clarifying, the question for the user. When proposing, a "
-            "one-line restatement of the payment."
+            "one-line restatement of the payment. When the user is asking "
+            "about the rules, a restatement of their question."
         )
     )
 
