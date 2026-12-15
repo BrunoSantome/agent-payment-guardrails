@@ -85,3 +85,26 @@ def test_the_agent_is_told_it_does_not_decide():
     intent_agent, client = agent(proposal())
     intent_agent.respond([Message("user", "anything")])
     assert "do not approve" in client.calls[0]["instruction"]
+
+
+def test_a_policy_question_is_routed_without_an_intent():
+    """One call routes and extracts; a question carries no payment."""
+    question = AgentReply(
+        action="policy_question",
+        intent=None,
+        message="What is the single payment limit?",
+    )
+    intent_agent, _ = agent(question)
+    reply = intent_agent.respond([Message("user", "what is the payment limit?")])
+    assert reply.action == "policy_question"
+    assert reply.intent is None
+
+
+def test_the_agent_is_told_not_to_answer_policy_questions_itself():
+    # The routing is only safe if the model hands the question on rather than
+    # guessing a limit from memory.
+    intent_agent, client = agent(proposal())
+    intent_agent.respond([Message("user", "anything")])
+    instruction = client.calls[0]["instruction"]
+    assert "policy_question" in instruction
+    assert "Do not answer them yourself" in instruction
